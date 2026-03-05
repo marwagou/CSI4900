@@ -41,11 +41,14 @@ for path in original_data_path:
     cols_to_fix = ['tmax', 'tmin', 'srad', 'vp', 'prcp']
     df[cols_to_fix] = df[cols_to_fix].interpolate(method='linear').fillna(0)
 
+    df.to_csv('cleaned_data/raw_' + path, index=False)
+
+
     # 4. Feature Scaling
     # This must be the final step so the checks above work on raw numbers
     df[cols_to_fix] = scaler.fit_transform(df[cols_to_fix])
 
-    df.to_csv('cleaned_data/' + path, index=False)
+    df.to_csv('cleaned_data/scaled_' + path, index=False)
 
     print(f"Cleaned and Scaled: {path}")
     print(df.head())
