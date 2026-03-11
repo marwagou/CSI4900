@@ -2,53 +2,86 @@ import pandas as pd
 import numpy as np
 import json as js
 import os
-from sklearn.preprocessing import MinMaxScaler
 
-# Ensure output directory exists
+# 1. Setup
 if not os.path.exists('cleaned_data/'):
     os.makedirs('cleaned_data/')
 
-# Initialize the Scaler
-scaler = MinMaxScaler()
-    
-original_data_path = js.load(open("data_list.json"))
+with open("data_list.json", "r") as f:
+    original_data_path = js.load(f)
+
+all_dfs = []
+
+# 2. Load, Feature Engineering, and Cleaning
+for path in original_data_path:
+    old_path = os.path.join("resources", path)
+
+    if not os.path.exists(old_path):
+        print(f"Warning: file not found -> {old_path}")
+        continue
+
+    df = pd.read_csv(old_path, skiprows=6).copy()
+    df.columns = ['year', 'yday', 'dayl', 'prcp', 'srad', 'swe', 'tmax', 'tmin', 'vp']
+
+    # Physical Features
+    df['tavg'] = (df['tmax'] + df['tmin']) / 2
+
+    # Momentum Features
+    df['tavg_lag1'] = df['tavg'].shift(1)
+    df['tavg_lag2'] = df['tavg'].shift(2)
+    df['tavg_diff'] = df['tavg'].diff()
+    df['tavg_rolling_3d'] = df['tavg'].rolling(window=3).mean()
+    df['tavg_rolling_7d'] = df['tavg'].rolling(window=7).mean()
+
+    # Seasonality and Geography
+    df['day_sin'] = np.sin(2 * np.pi * df['yday'] / 365.25)
+    df['day_cos'] = np.cos(2 * np.pi * df['yday'] / 365.25)
+    df['elevation'] = 103
+
+    # Clean Logical Errors
+    mask = df['tmax'] < df['tmin']
+    df.loc[mask, 'tmax'] = df.loc[mask, 'tavg']
+    df.loc[mask, 'tmin'] = df.loc[mask, 'tavg']
+
+    # Recompute tavg after fixing logical errors
+    df['tavg'] = (df['tmax'] + df['tmin']) / 2
+
+    # Clean Outliers
+    df.loc[(df['tmax'] > 55) | (df['tmax'] < -50), 'tmax'] = np.nan
+    df.loc[df['srad'] < 0, 'srad'] = np.nan
+
+    # Recompute tavg again in case tmax changed
+    df['tavg'] = (df['tmax'] + df['tmin']) / 2
+
+    # Fill NaNs created by shifts/diffs and outliers
+    cols_to_fix = [
+        'tmax', 'tmin', 'tavg', 'srad', 'vp', 'prcp', 'swe',
+        'tavg_lag1', 'tavg_lag2', 'tavg_diff',
+        'tavg_rolling_3d', 'tavg_rolling_7d'
+    ]
+
+    df[cols_to_fix] = (
+        df[cols_to_fix]
+        .interpolate(method='linear', limit_direction='both')
+        .bfill()
+        .fillna(0)
+    )
+
+    df['origin_file'] = path
+    all_dfs.append(df)
+
+# 3. Save cleaned files only
+if not all_dfs:
+    raise ValueError("No valid files were loaded. Check data_list.json and resources/ paths.")
+
+combined_df = pd.concat(all_dfs, ignore_index=True)
 
 for path in original_data_path:
-    old_path = "resources/" + path
-    df = pd.read_csv(old_path, skiprows=6)
+    file_df = combined_df[combined_df['origin_file'] == path].drop(columns=['origin_file'])
 
-    # 1. Formalize the date
-    df['date'] = pd.to_datetime(df['year'].astype(int), format='%Y') + \
-                 pd.to_timedelta(df['yday'].astype(int) - 1, unit='D')
-    df.columns = ['year', 'yday', 'dayl', 'prcp', 'srad', 'swe', 'tmax', 'tmin', 'vp', 'date']
+    output_path = os.path.join('cleaned_data', path)
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    file_df.to_csv(output_path, index=False)
 
-    # 2. Check if the temperature data is logical (Tmax < Tmin)
-    mask = df['tmax'] < df['tmin']
-    if mask.any():
-        print(f"warning: {mask.sum()} temp error was found in {path}, auto corrected.")
-        avg_temp = (df['tmax'] + df['tmin']) / 2
-        df.loc[mask, 'tmax'] = avg_temp
-        df.loc[mask, 'tmin'] = avg_temp
-
-    # 3. Handle outliers and missing values
-    df.loc[(df['tmax'] > 55) | (df['tmax'] < -50), 'tmax'] = np.nan
-    df.loc[df['srad'] < 0, 'srad'] = np.nan 
-    
-    # Check for missing values in prcp and mark as 0 
-    df['prcp'] = df['prcp'].fillna(0)
-
-    # Interpolate ALL numeric columns to ensure no NaNs for the LSTM
-    cols_to_fix = ['tmax', 'tmin', 'srad', 'vp', 'prcp']
-    df[cols_to_fix] = df[cols_to_fix].interpolate(method='linear').fillna(0)
-
-    df.to_csv('cleaned_data/raw_' + path, index=False)
-
-
-    # 4. Feature Scaling
-    # This must be the final step so the checks above work on raw numbers
-    df[cols_to_fix] = scaler.fit_transform(df[cols_to_fix])
-
-    df.to_csv('cleaned_data/scaled_' + path, index=False)
-
-    print(f"Cleaned and Scaled: {path}")
-    print(df.head())
+print(f"Cleaned {len(all_dfs)} files successfully.")
+print("Saved cleaned files to cleaned_data/")
