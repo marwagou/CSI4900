@@ -1,33 +1,25 @@
 # integration/weather_adapter.py
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List
 
-import numpy as np
 import joblib
+import numpy as np
+import pandas as pd
 import tensorflow as tf
 
 
-# --- Compatibility patch -------------------------------------------------
-# Some saved models (older TF/Keras) store BatchNormalization config fields
-# like renorm / renorm_clipping / renorm_momentum. Keras 3 removed them.
-# This patched class simply discards those keys so loading works.
-class PatchedBatchNormalization(tf.keras.layers.BatchNormalization):
-    def __init__(self, *args, **kwargs):
-        kwargs.pop("renorm", None)
-        kwargs.pop("renorm_clipping", None)
-        kwargs.pop("renorm_momentum", None)
-        # sometimes appears in configs across versions:
-        kwargs.pop("synchronized", None)
-        super().__init__(*args, **kwargs)
-
-
-CUSTOM_OBJECTS = {
-    "BatchNormalization": PatchedBatchNormalization,
-    "PatchedBatchNormalization": PatchedBatchNormalization,
-}
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_MODEL_DIR = REPO_ROOT / "CNN_Model"
+LEGACY_BATCHNORM_KEYS = (
+    "renorm",
+    "renorm_clipping",
+    "renorm_momentum",
+    "synchronized",
+)
 
 
 @dataclass
@@ -41,27 +33,77 @@ class WeatherArtifacts:
     target_features: List[str]
 
 
+def _resolve_model_dir(model_dir: str | Path | None) -> Path:
+    if model_dir is None:
+        return DEFAULT_MODEL_DIR
+
+    candidate = Path(model_dir).expanduser()
+    if candidate.is_absolute():
+        return candidate
+
+    if candidate.exists():
+        return candidate.resolve()
+
+    return (REPO_ROOT / candidate).resolve()
+
+
+@contextmanager
+def _legacy_batchnorm_compat():
+    patched_classes: list[tuple[type, object]] = []
+    seen: set[int] = set()
+
+    candidates = [tf.keras.layers.BatchNormalization]
+    try:
+        import keras
+
+        candidates.append(keras.layers.BatchNormalization)
+    except Exception:
+        pass
+
+    for cls in candidates:
+        cls_id = id(cls)
+        if cls_id in seen:
+            continue
+        seen.add(cls_id)
+
+        original_init = cls.__init__
+
+        def patched_init(self, *args, __original_init=original_init, **kwargs):
+            for key in LEGACY_BATCHNORM_KEYS:
+                kwargs.pop(key, None)
+            return __original_init(self, *args, **kwargs)
+
+        cls.__init__ = patched_init
+        patched_classes.append((cls, original_init))
+
+    try:
+        yield
+    finally:
+        for cls, original_init in reversed(patched_classes):
+            cls.__init__ = original_init
+
+
 def load_weather_artifacts(
-    model_dir: str | Path = "CNN_Model",
+    model_dir: str | Path | None = None,
     model_name: str = "hybrid_weather_model.keras",
     npz_name: str = "hybrid_preprocessed_data.npz",
     input_scaler_name: str = "input_scaler.joblib",
     target_scaler_name: str = "target_scaler.joblib",
 ) -> WeatherArtifacts:
-    model_dir = Path(model_dir)
+    model_dir = _resolve_model_dir(model_dir)
 
     meta = np.load(model_dir / npz_name, allow_pickle=True)
     n_past = int(meta["n_past"])
     n_future = int(meta["n_future"])
-    input_features = list(meta["input_features"])
-    target_features = list(meta["target_features"])
+    input_features = [str(feature) for feature in meta["input_features"]]
+    target_features = [str(feature) for feature in meta["target_features"]]
 
     # compile=False avoids optimizer/metrics deserialization issues
-    model = tf.keras.models.load_model(
-        model_dir / model_name,
-        compile=False,
-        custom_objects=CUSTOM_OBJECTS,
-    )
+    with _legacy_batchnorm_compat():
+        model = tf.keras.models.load_model(
+            model_dir / model_name,
+            compile=False,
+        )
 
     input_scaler = joblib.load(model_dir / input_scaler_name)
     target_scaler = joblib.load(model_dir / target_scaler_name)
@@ -84,7 +126,12 @@ def scale_window(input_scaler, X_window_raw: np.ndarray) -> np.ndarray:
     """
     b, t, f = X_window_raw.shape
     X2 = X_window_raw.reshape(-1, f)
-    X_scaled = input_scaler.transform(X2).reshape(b, t, f)
+    feature_names = list(getattr(input_scaler, "feature_names_in_", []))
+    if len(feature_names) == f:
+        X2_input = pd.DataFrame(X2, columns=feature_names)
+    else:
+        X2_input = X2
+    X_scaled = input_scaler.transform(X2_input).reshape(b, t, f)
     return X_scaled
 
 

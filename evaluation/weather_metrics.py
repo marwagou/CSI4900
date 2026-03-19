@@ -2,10 +2,17 @@
 from __future__ import annotations
 
 import numpy as np
-import joblib
-import tensorflow as tf
 
 from pathlib import Path
+import sys
+
+if __package__ in {None, ""}:
+    repo_root = Path(__file__).resolve().parents[1]
+    repo_root_str = str(repo_root)
+    if repo_root_str not in sys.path:
+        sys.path.insert(0, repo_root_str)
+
+from integration.weather_adapter import inverse_scale_targets, load_weather_artifacts
 
 
 def mae(y_true, y_pred) -> float:
@@ -23,14 +30,18 @@ def backtest_from_npz(model_dir: str | Path = "CNN_Model") -> dict:
     X_test = d["X_test"]
     y_test = d["y_test"]
 
-    model = tf.keras.models.load_model(model_dir / "hybrid_weather_model.keras")
-    target_scaler = joblib.load(model_dir / "target_scaler.joblib")
+    art = load_weather_artifacts(model_dir=model_dir)
 
-    yhat = model.predict(X_test, verbose=0)
+    yhat = art.model.predict(X_test, verbose=0)
+    n_targets = len(art.target_features)
 
-    # Assume y_test and yhat are scaled
-    yhat_raw = target_scaler.inverse_transform(yhat.reshape(-1, 1)).reshape(yhat.shape)
-    ytest_raw = target_scaler.inverse_transform(y_test.reshape(-1, 1)).reshape(y_test.shape)
+    if yhat.ndim == 2:
+        yhat = yhat.reshape(yhat.shape[0], -1, n_targets)
+    if y_test.ndim == 2:
+        y_test = y_test.reshape(y_test.shape[0], -1, n_targets)
+
+    yhat_raw = inverse_scale_targets(art.target_scaler, yhat, n_targets=n_targets)
+    ytest_raw = inverse_scale_targets(art.target_scaler, y_test, n_targets=n_targets)
 
     out = {
         "MAE_tavg": mae(ytest_raw.flatten(), yhat_raw.flatten()),
