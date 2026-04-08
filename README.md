@@ -173,13 +173,34 @@ You can also use a 0-based row index instead:
 python evaluation/yield_analysis.py cleaned_data/raw_12113_lat_45.3_lon_-75.8_2026-03-05_151732.csv --year 2023 --forecast-start-index 149 --outputs-dir outputs/yield_eval_idx149
 ```
 
-## 10. Notes On The Keras Compatibility Fix
+## 10. Run Multi-Year Evaluation And Plots
+
+To evaluate the approved temperature-only hybrid workflow across all available years in the same weather file and generate summary plots:
+
+```bash
+python evaluation/yield_analysis.py cleaned_data/raw_12113_lat_45.3_lon_-75.8_2026-03-05_151732.csv --all-years --outputs-dir outputs/yield_eval_all_years
+```
+
+This produces:
+- `outputs/yield_eval_all_years/yield_summary_all_years.csv`
+- `outputs/yield_eval_all_years/yield_summary_all_years.json`
+- `outputs/yield_eval_all_years/yield_by_year.png`
+- `outputs/yield_eval_all_years/yield_delta_by_year.png`
+- `outputs/yield_eval_all_years/forecast_error_and_yield_delta.png`
+
+Optional: run only selected years:
+
+```bash
+python evaluation/yield_analysis.py cleaned_data/raw_12113_lat_45.3_lon_-75.8_2026-03-05_151732.csv --all-years --years 2021 2022 2023 --outputs-dir outputs/yield_eval_recent
+```
+
+## 11. Notes On The Keras Compatibility Fix
 
 The repository already includes a compatibility patch in `integration/weather_adapter.py` for loading the saved `.keras` model under the current Keras version.
 
 You do not need to manually downgrade Keras to run the pipeline.
 
-## 11. Main Project Goal For This Part
+## 12. Main Project Goal For This Part
 
 The integration/evaluation goal is to:
 - generate short-term weather forecasts from the CNN/LSTM model
@@ -190,3 +211,7 @@ The integration/evaluation goal is to:
 Current limitation:
 - only `tavg` is forecasted by the ML model in this workflow
 - the other crop weather inputs remain observed during the yield comparison
+
+Scope decision:
+- after discussion with the supervisors and model team, this temperature-only hybrid setup is the approved final project scope
+- we are not extending this project to multi-target weather forecasting

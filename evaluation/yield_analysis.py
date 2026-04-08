@@ -8,6 +8,9 @@ import numpy as np
 from pathlib import Path
 import sys
 
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import pandas as pd
 
 if __package__ in {None, ""}:
@@ -72,6 +75,17 @@ def _resolve_outputs_dir(outputs_dir: str | Path | None) -> Path:
     if candidate.is_absolute():
         return candidate
     return (REPO_ROOT / candidate).resolve()
+
+
+def _extract_available_years(df_raw: pd.DataFrame) -> list[int]:
+    if "date" in df_raw.columns:
+        dates = pd.to_datetime(df_raw["date"])
+        return [int(year) for year in sorted(dates.dt.year.unique().tolist())]
+
+    if "year" in df_raw.columns:
+        return [int(year) for year in sorted(pd.Series(df_raw["year"]).astype(int).unique().tolist())]
+
+    return []
 
 
 def _select_weather_year(df_raw: pd.DataFrame, year: int | None) -> tuple[pd.DataFrame, int | None, list[str]]:
@@ -156,6 +170,7 @@ def evaluate_hybrid_yield(
     forecast_start_index: int | None = None,
     forecast_yday: int | None = None,
     crop_config: CropModelConfig | None = None,
+    art=None,
 ) -> tuple[YieldEvaluationResult, Path, Path]:
     crop_config = crop_config or CropModelConfig()
     outputs_dir = _resolve_outputs_dir(outputs_dir)
@@ -164,7 +179,7 @@ def evaluate_hybrid_yield(
     df_raw = pd.read_csv(weather_csv_path)
     df_slice, selected_year, notes = _select_weather_year(df_raw, year=year)
 
-    art = load_weather_artifacts(model_dir=model_dir)
+    art = art or load_weather_artifacts(model_dir=model_dir)
     start_index = _resolve_forecast_start_index(
         df=df_slice,
         forecast_horizon=art.n_future,
@@ -244,12 +259,133 @@ def evaluate_hybrid_yield(
     return result, forecast_csv_path, summary_path
 
 
+def _save_multi_year_plots(summary_df: pd.DataFrame, outputs_dir: Path) -> list[Path]:
+    plot_paths: list[Path] = []
+    years = summary_df["evaluation_year"].astype(int).tolist()
+    x = np.arange(len(years))
+
+    plt.style.use("seaborn-v0_8-whitegrid")
+
+    fig, ax = plt.subplots(figsize=(10, 5))
+    width = 0.35
+    ax.bar(x - width / 2, summary_df["baseline_grain"], width=width, label="Baseline")
+    ax.bar(x + width / 2, summary_df["hybrid_grain"], width=width, label="Hybrid")
+    ax.set_xticks(x)
+    ax.set_xticklabels(years)
+    ax.set_xlabel("Year")
+    ax.set_ylabel("Grain Yield (g/m^2)")
+    ax.set_title("Baseline vs Hybrid Grain Yield by Year")
+    ax.legend()
+    fig.tight_layout()
+    yield_plot_path = outputs_dir / "yield_by_year.png"
+    fig.savefig(yield_plot_path, dpi=200)
+    plt.close(fig)
+    plot_paths.append(yield_plot_path)
+
+    fig, ax = plt.subplots(figsize=(10, 5))
+    colors = ["#2f855a" if value >= 0 else "#c53030" for value in summary_df["delta"]]
+    ax.bar(x, summary_df["delta"], color=colors)
+    ax.axhline(0, color="black", linewidth=1)
+    ax.set_xticks(x)
+    ax.set_xticklabels(years)
+    ax.set_xlabel("Year")
+    ax.set_ylabel("Hybrid - Baseline Yield (g/m^2)")
+    ax.set_title("Yield Impact of Forecasted Temperature by Year")
+    fig.tight_layout()
+    delta_plot_path = outputs_dir / "yield_delta_by_year.png"
+    fig.savefig(delta_plot_path, dpi=200)
+    plt.close(fig)
+    plot_paths.append(delta_plot_path)
+
+    fig, ax1 = plt.subplots(figsize=(10, 5))
+    line1 = ax1.plot(x, summary_df["forecast_mae"], marker="o", label="Forecast MAE", color="#1f77b4")
+    line2 = ax1.plot(x, summary_df["forecast_rmse"], marker="s", label="Forecast RMSE", color="#ff7f0e")
+    ax1.set_xlabel("Year")
+    ax1.set_ylabel("Temperature Error (deg C)")
+    ax1.set_title("Forecast Error by Year")
+
+    ax2 = ax1.twinx()
+    bars = ax2.bar(x, summary_df["delta"], alpha=0.25, color="#2f855a", label="Yield Delta")
+    ax2.set_ylabel("Yield Delta (g/m^2)")
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(years)
+
+    handles = line1 + line2 + [bars]
+    labels = [h.get_label() for h in handles]
+    ax1.legend(handles, labels, loc="upper left")
+    fig.tight_layout()
+    error_plot_path = outputs_dir / "forecast_error_and_yield_delta.png"
+    fig.savefig(error_plot_path, dpi=200)
+    plt.close(fig)
+    plot_paths.append(error_plot_path)
+
+    return plot_paths
+
+
+def evaluate_hybrid_yield_across_years(
+    weather_csv_path: str | Path,
+    outputs_dir: str | Path | None = None,
+    model_dir: str | Path | None = None,
+    years: list[int] | None = None,
+    forecast_start_index: int | None = None,
+    forecast_yday: int | None = None,
+    crop_config: CropModelConfig | None = None,
+) -> tuple[pd.DataFrame, Path, Path, list[Path]]:
+    outputs_dir = _resolve_outputs_dir(outputs_dir)
+    outputs_dir.mkdir(parents=True, exist_ok=True)
+
+    df_raw = pd.read_csv(weather_csv_path)
+    available_years = _extract_available_years(df_raw)
+    if years is None:
+        years = available_years
+    else:
+        missing = sorted(set(years) - set(available_years))
+        if missing:
+            raise ValueError(f"Requested years are not available in the weather CSV: {missing}")
+
+    art = load_weather_artifacts(model_dir=model_dir)
+    rows: list[dict] = []
+    for year in years:
+        year_dir = outputs_dir / f"year_{year}"
+        result, _, _ = evaluate_hybrid_yield(
+            weather_csv_path=weather_csv_path,
+            outputs_dir=year_dir,
+            model_dir=model_dir,
+            year=year,
+            forecast_start_index=forecast_start_index,
+            forecast_yday=forecast_yday,
+            crop_config=crop_config,
+            art=art,
+        )
+        rows.append(asdict(result))
+
+    summary_df = pd.DataFrame(rows).sort_values("evaluation_year").reset_index(drop=True)
+    summary_csv_path = outputs_dir / "yield_summary_all_years.csv"
+    summary_json_path = outputs_dir / "yield_summary_all_years.json"
+    summary_df.to_csv(summary_csv_path, index=False)
+    summary_json_path.write_text(summary_df.to_json(orient="records", indent=2), encoding="utf-8")
+    plot_paths = _save_multi_year_plots(summary_df, outputs_dir)
+    return summary_df, summary_csv_path, summary_json_path, plot_paths
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Compare baseline vs hybrid Zhao crop yield on one weather season.")
     parser.add_argument("weather_csv", help="Path to the raw weather CSV.")
     parser.add_argument("--outputs-dir", default=None, help="Directory for the comparison outputs.")
     parser.add_argument("--model-dir", default=None, help="Override the CNN model artifact directory.")
     parser.add_argument("--year", type=int, default=None, help="Year to evaluate when the weather CSV spans multiple years.")
+    parser.add_argument(
+        "--all-years",
+        action="store_true",
+        help="Run the approved temperature-only hybrid evaluation across all available years and generate summary plots.",
+    )
+    parser.add_argument(
+        "--years",
+        nargs="+",
+        type=int,
+        default=None,
+        help="Optional list of years to evaluate together when using --all-years.",
+    )
     parser.add_argument(
         "--forecast-start-index",
         type=int,
@@ -279,6 +415,26 @@ def main() -> None:
         nitrogen=args.nitrogen,
         farm_practice=args.farm_practice,
     )
+    if args.all_years:
+        summary_df, summary_csv_path, summary_json_path, plot_paths = evaluate_hybrid_yield_across_years(
+            weather_csv_path=args.weather_csv,
+            outputs_dir=args.outputs_dir,
+            model_dir=args.model_dir,
+            years=args.years,
+            forecast_start_index=args.forecast_start_index,
+            forecast_yday=args.forecast_yday,
+            crop_config=crop_config,
+        )
+        print(f"Multi-year summary saved to: {summary_csv_path}")
+        print(f"Multi-year JSON saved to: {summary_json_path}")
+        for plot_path in plot_paths:
+            print(f"Plot saved to: {plot_path}")
+        print(f"Years evaluated: {', '.join(str(year) for year in summary_df['evaluation_year'].tolist())}")
+        print(f"Average delta: {summary_df['delta'].mean():.3f}")
+        print(f"Average forecast MAE: {summary_df['forecast_mae'].mean():.3f}")
+        print(f"Average forecast RMSE: {summary_df['forecast_rmse'].mean():.3f}")
+        return
+
     result, forecast_csv_path, summary_path = evaluate_hybrid_yield(
         weather_csv_path=args.weather_csv,
         outputs_dir=args.outputs_dir,
