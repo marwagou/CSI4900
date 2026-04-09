@@ -1,0 +1,9 @@
+
+# Virtual environments
+venv/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.idea/
+outputs/
