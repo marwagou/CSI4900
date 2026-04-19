@@ -1,0 +1,4 @@
+npm install -g pnpm
+cd prediction_app
+pnpm install
+pnpm dev
