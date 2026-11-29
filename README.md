@@ -1,8 +1,8 @@
 # From Forecast to Yield: A Hybrid CNN-LSTM + Crop-Model Framework
 
-> 🏆 **Winner, Cognoz Prize — Best Project, Winter 2026** · [one line: who awards it and how many projects competed]
+> 🏆 **Winner, Cognoz Prize — Best Project, Winter 2026**
 >
-> CSI 4900 Honours Project · [University / Faculty] · Supervised by [Supervisor name(s)]
+> **Marwa Goudar** · CSI 4900 Honours Project · School of Electrical Engineering and Computer Science, University of Ottawa
 
 Short-term weather forecasts are usually judged by temperature error alone. This project asks the question farmers actually care about: **how much does forecast error change the predicted crop yield?** We built a CNN-LSTM that forecasts daily mean temperature three days ahead, coupled it to the process-based Zhao crop model, and measured the downstream effect on grain yield.
 
@@ -15,9 +15,7 @@ Short-term weather forecasts are usually judged by temperature error alone. This
 
 ## My Contribution
 
-This was a team project. **[Your name]** designed, trained and evaluated the CNN-LSTM weather-forecasting model (`CNN_Model/`), including feature engineering, the leak-free preprocessing pipeline, hyperparameter and regularization choices, and the baseline benchmark. [Confirm / edit: your role in `integration/`, `evaluation/` and `prediction_app/`.]
-
-Team: [names and roles].
+This was a team project. **Marwa Goudar** designed, trained and evaluated the CNN-LSTM weather-forecasting model (`CNN_Model/`), including feature engineering, the leak-free preprocessing pipeline, architecture and regularization choices, and the baseline benchmark (`evaluation/baselines.py`). The crop-model integration, yield evaluation and prediction app were developed together with teammates; see the commit history for individual contributions.
 
 ## Results
 
@@ -43,7 +41,7 @@ The model's advantage is largest at short range, and its error grows with horizo
 
 ![Day-ahead forecast vs observed](docs/forecast_vs_actual.png)
 
-**Yield impact.** Replacing a 3-day window of observed temperature with model forecasts inside the Zhao crop model changed simulated grain yield by **[x.x kg/ha or x.x%]** on average across **[N]** seasons. [One sentence of interpretation.]
+**Yield impact.** For each season, the pipeline replaces a 3-day window of observed temperature with model forecasts inside the Zhao crop model and reports the change in simulated grain yield (`delta = hybrid − baseline`) alongside the forecast MAE and RMSE for that window. Run `evaluation/yield_analysis.py --all-years` (see [Quick Start](#quick-start)) to reproduce the per-season results and plots.
 
 ## Method
 
@@ -114,7 +112,7 @@ python -m integration.pipeline cleaned_data/raw_12113_lat_45.3_lon_-75.8_2026-03
 **2. Evaluate the weather model against baselines** (regenerates the tables and figures above)
 ```bash
 python evaluation/weather_metrics.py
-python evaluation/baselines.py --model-dir CNN_Model --out docs
+python evaluation/baselines.py          # auto-detects the model folder; add --model-dir <folder> if needed
 ```
 
 **3. Compare baseline vs hybrid yield for one season**
@@ -157,18 +155,10 @@ python evaluation/yield_analysis.py <raw_csv> --all-years --years 2021 2022 2023
 
 - **Scope:** only `tavg` is forecast by the ML model; other crop inputs stay observed. After discussion with supervisors and the model team, this temperature-only hybrid was the approved final scope, which isolates the effect of one variable on yield.
 - **Single location, ~9 years of data.** Generalization to other climates and longer records is untested.
+- **One test year.** The chronological test split covers roughly the final year of the record (2023), so seasonal coverage and extreme events are limited.
 - **Horizon:** skill is strongest at days +1 and +2 and converges toward climatology by day +3.
 - **Next steps:** forecast additional crop inputs (precipitation, radiation, humidity), add probabilistic forecasts to propagate uncertainty into yield, and validate across more sites and crops.
 
 ## Acknowledgements
 
-Supervised by [names]. [Thanks to teammates, data providers, the Zhao crop-model authors, and Cognoz.]
-
-## References
-
-- Zhao crop model: [citation]
-- Weather data source: [citation]
-
-## License
-
-[Choose one, e.g. MIT]
+Thanks to our supervisors and project teammates, to the authors of the Zhao crop model, and to Cognoz for the recognition.

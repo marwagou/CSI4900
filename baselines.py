@@ -5,6 +5,7 @@ Baselines
   climatology : smoothed mean tavg for the target day-of-year, estimated on the TRAINING split only
 
 Usage (from repo root):
+  python evaluation/baselines.py            # auto-detects the model folder
   python evaluation/baselines.py --model-dir CNN_Model --out docs
 Writes baseline_comparison.png, forecast_vs_actual.png and baseline_results.json to --out.
 """
@@ -18,11 +19,18 @@ warnings.filterwarnings("ignore")
 import tensorflow as tf  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--model-dir", default="CNN_Model")
+ap.add_argument("--model-dir", default=None,
+                help="folder holding the .keras model, scalers and .npz (auto-detected if omitted)")
 ap.add_argument("--out", default="docs")
 a = ap.parse_args()
 os.makedirs(a.out, exist_ok=True)
-P = lambda f: os.path.join(a.model_dir, f)
+NEEDED = ["hybrid_weather_model.keras", "input_scaler.joblib", "target_scaler.joblib", "hybrid_preprocessed_data.npz"]
+here = os.path.dirname(os.path.abspath(__file__))
+candidates = [a.model_dir] if a.model_dir else [".", "CNN_Model", os.path.join(here, "..", "CNN_Model"), os.path.join(here, "..")]
+model_dir = next((c for c in candidates if c and all(os.path.exists(os.path.join(c, f)) for f in NEEDED)), None)
+if model_dir is None:
+    raise SystemExit("Could not find %s. Pass --model-dir <folder containing them>." % ", ".join(NEEDED))
+P = lambda f: os.path.join(model_dir, f)
 
 d = np.load(P("hybrid_preprocessed_data.npz"), allow_pickle=True)
 ins, ts = joblib.load(P("input_scaler.joblib")), joblib.load(P("target_scaler.joblib"))
