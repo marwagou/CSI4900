@@ -1,6 +1,6 @@
 # From Forecast to Yield: A Hybrid CNN-LSTM + Crop-Model Framework
 
-> 🏆 **Winner, Cognoz Prize — Best Project, Winter 2026**
+> 🏆 **Winner, Cognos Prize — Best Project, Winter 2026**
 >
 > **Marwa Goudar** · CSI 4900 Honours Project · School of Electrical Engineering and Computer Science, University of Ottawa
 
@@ -8,14 +8,58 @@ Short-term weather forecasts are usually judged by temperature error alone. This
 
 ## Highlights
 
-- **Beats standard baselines** on a strictly held-out, chronological test set: day-ahead MAE of **2.16 °C** vs 2.29 °C (persistence) and 2.88 °C (climatology).
+- **Beats standard baselines** on a strictly held-out, chronological test set: day-ahead MAE of **2.16 °C** vs. 2.29 °C (persistence) and 2.88 °C (climatology).
 - **Leak-free methodology:** chronological 70/20/10 split, scalers fitted on the training split only, early stopping on a separate validation set.
 - **End-to-end system:** raw weather → forecast → crop simulation → baseline-vs-hybrid yield comparison, runnable with one command.
 - **Honest evaluation:** forecast skill is reported per horizon, including where the model's advantage fades (see [Results](#results)).
 
-## My Contribution
+## Team & Contributions
 
-This was a team project. **Marwa Goudar** designed, trained and evaluated the CNN-LSTM weather-forecasting model (`CNN_Model/`), including feature engineering, the leak-free preprocessing pipeline, architecture and regularization choices, and the baseline benchmark (`evaluation/baselines.py`). The crop-model integration, yield evaluation and prediction app were developed together with teammates; see the commit history for individual contributions.
+This was a collaborative honours capstone project:
+- **CNN-LSTM Weather Forecasting (`CNN_Model/`, `evaluation/baselines.py`):** **Marwa Goudar** and **Yacine Dosso** co-designed, trained, and evaluated the hybrid CNN-LSTM weather-forecasting model, including feature engineering, the leak-free preprocessing pipeline, architecture and regularization choices, and baseline benchmarking.
+- **Crop-Model Integration & Evaluation (`integration/`, `evaluation/yield_analysis.py`, `prediction_app/`):** **John Ghaiman Yang** led incorporating our weather-model outputs into the process-based Zhao crop model, building the integration adapter, yield-evaluation pipeline, and prediction interface.
+
+## System Architecture
+
+The framework couples a data-driven spatio-temporal forecaster with a mechanistic crop simulator in four stages:
+
+```text
+┌─────────────────────────────────────────────────────────────────────────┐
+│ 1. Data & Preprocessing (cleaned_data/raw_*.csv)                        │
+│    Raw physical-unit daily weather (15 features, 30-day lookback)       │
+└───────────────────────────────┬─────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│ 2. Weather Forecasting Module (CNN_Model/)                              │
+│    Saved joblib input scaler → Hybrid CNN-LSTM (.keras, 47,907 params)  │
+│    Output: 3-day ahead daily mean temperature (`tavg`) forecast         │
+└───────────────────────────────┬─────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│ 3. Integration Adapter (integration/)                                   │
+│    Injects 3-day predicted `tavg` window into physical-unit weather     │
+│    series while keeping remaining meteorological variables observed     │
+└───────────────────────────────┬─────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│ 4. Crop Simulation & Evaluation (resources/, evaluation/)               │
+│    Zhao Crop Model runs on observed weather (Baseline) vs. forecast     │
+│    window (Hybrid) → Outputs Δ yield, Forecast MAE/RMSE, and plots      │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+| Directory | Purpose |
+|---|---|
+| `CNN_Model/` | Training notebook, saved `.keras` model, `joblib` scalers, preprocessed arrays |
+| `integration/` | Adapter and pipeline connecting ML forecasts to physical crop-model inputs |
+| `evaluation/` | Weather metrics, baseline benchmark, baseline-vs-hybrid yield analysis |
+| `resources/` | Mechanistic Zhao crop model implementation (`functions.py`) |
+| `prediction_app/` | Interface for running end-to-end predictions |
+| `cleaned_data/` | Raw physical-unit and scaled weather files |
+| `docs/` | Figures and documentation assets |
 
 ## Results
 
@@ -35,11 +79,11 @@ By forecast horizon (MAE, °C):
 | Persistence | 2.29 | 3.34 | 3.74 |
 | Climatology | 2.88 | 2.88 | 2.88 |
 
-![MAE by forecast horizon](docs/baseline_comparison.png)
+![MAE by forecast horizon](baseline_comparison.png)
 
-The model's advantage is largest at short range, and its error grows with horizon as expected for weather forecasting. By day +3 it is roughly on par with climatology (2.95 vs 2.88 °C MAE), so most of its value is in the first two days. Persistence degrades much faster (3.74 °C by day +3).
+The model's advantage is largest at short range, and its error grows with horizon as expected for weather forecasting. By day +3 it is roughly on par with climatology (2.95 vs. 2.88 °C MAE), so most of its value is in the first two days. Persistence degrades much faster (3.74 °C by day +3).
 
-![Day-ahead forecast vs observed](docs/forecast_vs_actual.png)
+![Day-ahead forecast vs observed](forecast_vs_actual.png)
 
 **Yield impact.** For each season, the pipeline replaces a 3-day window of observed temperature with model forecasts inside the Zhao crop model and reports the change in simulated grain yield (`delta = hybrid − baseline`) alongside the forecast MAE and RMSE for that window. Run `evaluation/yield_analysis.py --all-years` (see [Quick Start](#quick-start)) to reproduce the per-season results and plots.
 
@@ -48,13 +92,13 @@ The model's advantage is largest at short range, and its error grows with horizo
 ### Data
 Daily weather records for Ottawa, Ontario (45.3°N, 75.8°W, 103 m elevation): 3,285 days (about 9 years, 2015 onward) with no missing values. Features: `tmax`, `tmin`, `srad`, `vp`, `prcp`, `swe`, `dayl`, elevation, cyclical day-of-year encoding (`day_sin`, `day_cos`), and engineered temperature features (lags, first difference, 3- and 7-day rolling means), 15 inputs in total.
 
-### Problem setup
+### Problem Setup
 A 30-day lookback window predicts the next 3 days of mean temperature (`tavg`). The data is split **chronologically** (2,299 / 657 / 329 days for train / validation / test), and both scalers are fitted on the training split only, so no future information reaches the model.
 
-### Architecture
-A compact hybrid (47,907 parameters) in which convolutions extract short-term patterns and LSTMs model temporal dependencies:
+### CNN-LSTM Model Architecture
+A compact hybrid (47,907 parameters) in which 1D convolutions extract short-term local patterns and stacked LSTMs model sequential temporal dependencies:
 
-```
+```text
 Input (30 days × 15 features)
  → Conv1D(64, k=3) → BatchNorm → Dropout(0.2)
  → Conv1D(32, k=3, stride 2) → BatchNorm
@@ -66,26 +110,7 @@ Input (30 days × 15 features)
 
 Training: Adam (lr 1e-3), MSE loss, L2 regularization on the convolutions, batch size 32, up to 200 epochs with early stopping (patience 10, best weights restored) and learning-rate reduction on plateau. Training converged in 70 epochs.
 
-![Training curves](docs/training_curves.png)
-
-### Coupling to the crop model
-```
-raw weather CSV → feature builder + saved scaler → CNN-LSTM → 3-day tavg forecast
-                                                                     │
-                                  Zhao crop model (resources/functions.py)
-                                                                     │
-                       baseline yield (observed weather) vs hybrid yield (forecast window)
-```
-
-| Directory | Purpose |
-|---|---|
-| `CNN_Model/` | Training notebook, saved model, scalers, preprocessed arrays |
-| `integration/` | Adapter and pipeline connecting the forecast to the crop model |
-| `evaluation/` | Weather metrics, baseline benchmark, baseline-vs-hybrid yield analysis |
-| `resources/` | Zhao crop model implementation |
-| `prediction_app/` | Interface for running predictions |
-| `cleaned_data/` | Raw and scaled weather files |
-| `docs/` | Figures used in this README |
+![Training curves](training_curves.png)
 
 ---
 
@@ -94,7 +119,7 @@ raw weather CSV → feature builder + saved scaler → CNN-LSTM → 3-day tavg f
 **Requirements:** Python 3.11
 
 ```bash
-git clone https://github.com/marwagou/CSI4900.git
+git clone [https://github.com/marwagou/CSI4900.git](https://github.com/marwagou/CSI4900.git)
 cd CSI4900
 python3.11 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
@@ -115,7 +140,7 @@ python evaluation/weather_metrics.py
 python evaluation/baselines.py          # auto-detects the model folder; add --model-dir <folder> if needed
 ```
 
-**3. Compare baseline vs hybrid yield for one season**
+**3. Compare baseline vs. hybrid yield for one season**
 ```bash
 python evaluation/yield_analysis.py cleaned_data/raw_12113_lat_45.3_lon_-75.8_2026-03-05_151732.csv \
   --year 2023 --outputs-dir outputs/yield_eval_2023
@@ -161,4 +186,4 @@ python evaluation/yield_analysis.py <raw_csv> --all-years --years 2021 2022 2023
 
 ## Acknowledgements
 
-Thanks to our supervisors and project teammates, to the authors of the Zhao crop model, and to Cognoz for the recognition.
+Thanks to our faculty supervisors, project teammates **Yacine Dosso** and **John Ghaiman Yang**, the authors of the Zhao crop model, and **Cognos** for the recognition.
