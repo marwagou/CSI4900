@@ -2,7 +2,8 @@
 
 > 🏆 **Winner, Cognos Prize — Best Project, Winter 2026**
 >
-> **Marwa Goudar** · CSI 4900 Honours Project · School of Electrical Engineering and Computer Science, University of Ottawa
+> **Marwa Goudar** · CSI 4900 Honours Project · School of Electrical Engineering and Computer Science, University of Ottawa  
+> **Supervised by:** Prof. Tet Yeap & Prof. Iluju Kiringa
 
 Short-term weather forecasts are usually judged by temperature error alone. This project asks the question farmers actually care about: **how much does forecast error change the predicted crop yield?** We built a CNN-LSTM that forecasts daily mean temperature three days ahead, coupled it to the process-based Zhao crop model, and measured the downstream effect on grain yield.
 
@@ -15,9 +16,10 @@ Short-term weather forecasts are usually judged by temperature error alone. This
 
 ## Team & Contributions
 
-This was a collaborative honours capstone project:
+This was a collaborative honours capstone project supervised by **Prof. Tet Yeap** and **Prof. Iluju Kiringa**:
 - **CNN-LSTM Weather Forecasting (`CNN_Model/`, `evaluation/baselines.py`):** **Marwa Goudar** and **Yacine Dosso** co-designed, trained, and evaluated the hybrid CNN-LSTM weather-forecasting model, including feature engineering, the leak-free preprocessing pipeline, architecture and regularization choices, and baseline benchmarking.
-- **Crop-Model Integration & Evaluation (`integration/`, `evaluation/yield_analysis.py`, `prediction_app/`):** **John Ghaiman Yang** led incorporating our weather-model outputs into the process-based Zhao crop model, building the integration adapter, yield-evaluation pipeline, and prediction interface.
+- **Crop-Model Integration & Evaluation (`integration/`, `evaluation/yield_analysis.py`):** **John Ghaiman Yang** led incorporating the weather-model outputs into the process-based Zhao crop model, building the integration adapter and yield-evaluation pipeline.
+- **Data, Crop Model & Application Components (`cleaned_data/`, `resources/`, `prediction_app/`):** **Carl Li** and **Audrey Koffi** developed the remaining system components, supporting data preparation, crop-model resources, and the prediction application interface.
 
 ## System Architecture
 
@@ -186,4 +188,4 @@ python evaluation/yield_analysis.py <raw_csv> --all-years --years 2021 2022 2023
 
 ## Acknowledgements
 
-Thanks to our faculty supervisors, project teammates **Yacine Dosso** and **John Ghaiman Yang**, the authors of the Zhao crop model, and **Cognos** for the recognition.
+Thanks to our faculty supervisors **Prof. Tet Yeap** and **Prof. Iluju Kiringa**, project teammates **Yacine Dosso**, **John Ghaiman Yang**, **Carl Li**, and **Audrey Koffi**, the authors of the Zhao crop model, and **Cognos** for the recognition.
